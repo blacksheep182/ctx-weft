@@ -112,7 +112,8 @@ async def test_ingest_adopts_anchor_and_records_companions():
     )
 
     persisted = await _ingest_assistant_turn(
-        state, ctx, "hi", [m.call for m in minted], LLMUsage(), 5, anchor=anchor, minted=minted
+        state, ctx, "hi", [m.call for m in minted], LLMUsage(), 5, anchor=anchor, minted=minted,
+        reasoning="reasoning before the tool call",
     )
 
     # 锚被 provider 采纳（record_id == 预铸锚）；两平面取同一份铸造值。
@@ -121,6 +122,7 @@ async def test_ingest_adopts_anchor_and_records_companions():
     # 伴随字段：raw wire id 可追溯。id 本身即账本键——不再另挂 op_id。
     rec = await load_records(mem, state.scope, MemoryScope.TASK, ctx.provider_ctx)
     asst = [r for r in rec if r.role == "assistant"][0]
+    assert asst.metadata["reasoning"] == "reasoning before the tool call"
     tc_md = asst.metadata["tool_calls"][0]
     assert tc_md["id"] == minted[0].call.id
     assert tc_md["raw_tool_call_id"] == "call_1"

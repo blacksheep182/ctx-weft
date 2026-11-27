@@ -121,7 +121,21 @@ async def test_predispatch_compact_resumes_original_tools_once(monkeypatch, susp
     assert "dangling tool_call" not in caplog.text
     assert not any(e.type == EventType.STEP_FAILED for e in bus.events)
     if not suspend:
-        assert outcomes[-1].next_step_options == {"boundary": "normal" if finished_text else "max_turns", "judge_task": True}
+        expected_options = {
+            "boundary": "normal" if finished_text else "max_turns", "judge_task": True,
+        }
+        if finished_text:
+            response, = [e for e in bus.events
+                         if e.type == EventType.LLM_RESPONSE_FINISHED and e.payload.get("content") == "done"]
+            records = await load_records(ctx.memory, state.scope, MemoryScope.TASK, ctx.provider_ctx)
+            reply, = [r for r in records if r.role == "assistant" and r.content == "done"]
+            assert response.payload["memory_id"] == reply.id
+            expected_options["reply_anchor"] = {
+                "response_event_id": response.id, "response_memory_id": reply.id,
+            }
+        assert outcomes[-1].next_step_options == expected_options
+    else:
+        assert outcomes[-1].next_step_options == {}
 
 
 async def test_pending_dispatch_assistant_survives_zero_keep_last(monkeypatch):

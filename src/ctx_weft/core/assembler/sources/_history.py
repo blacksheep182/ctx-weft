@@ -88,6 +88,7 @@ def history_facts(records, *, task_id="", sequences=None):
                 content=record.content,
                 tool_calls=md.get("tool_calls", []) if role == "assistant" else [],
                 tool_call_id=md.get("tool_call_id") if role == "tool" else None,
+                reasoning_content=(md.get("reasoning") or None) if role == "assistant" else None,
             ),
         )
         row["memory_type"] = str(getattr(record, "type", None) or legacy_type_of(kind, scope, role))

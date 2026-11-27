@@ -5218,7 +5218,7 @@ class CtxWeftRuntime:
                     MemoryAddress(session_id=session.id, task_id=ev.task_id, agent_id=ev.agent_id),
                     p["content"], [ToolCall(**call) for call in p.get("tool_calls", [])],
                     LLMUsage(**p.get("usage", {})), p.get("turn", 0),
-                    anchor=p["memory_id"], timestamp=ev.timestamp)
+                    anchor=p["memory_id"], timestamp=ev.timestamp, reasoning=p.get("reasoning"))
                 key = self._assistant_key(pctx, event.address)
                 async with self._assistant_agent_lock(key):
                     if not await memory.read_records([event.id], pctx):

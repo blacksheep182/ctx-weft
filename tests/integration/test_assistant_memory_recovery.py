@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from ctx_weft.core.assembler.builder import compile_history
 from ctx_weft.core.control.reducers import (
     assistant_memory_floor,
     snapshot_event_payload,
@@ -72,11 +73,12 @@ def test_only_absent_legacy_proofs_inherit_the_state_cut(proof, expected):
 
 
 @pytest.mark.asyncio
-async def test_sql_recovery_repairs_a_gap_before_a_newer_state_snapshot(tmp_path):
+@pytest.mark.parametrize("reasoning", [None, "saved reasoning"])
+async def test_sql_recovery_repairs_a_gap_before_a_newer_state_snapshot(tmp_path, reasoning):
     events_path, memory_path = tmp_path / "events.db", tmp_path / "memory.db"
     async with open_sqlite_event_store(events_path) as store, open_sqlite_memory(memory_path) as memory:
         await append(store, EventType.SESSION_CREATED, root_agent_id="a")
-        event = await finished(store, tool_calls=[
+        event = await finished(store, **({"reasoning": reasoning} if reasoning else {}), tool_calls=[
             {"id": "tc_saved", "name": "lookup", "arguments": {"q": "hi"}},
             {"id": "tc_delegate", "name": "control__delegate_task", "arguments": {}},
             {"id": "tc_silent", "name": "control__update_task_metadata", "arguments": {}},
@@ -97,6 +99,8 @@ async def test_sql_recovery_repairs_a_gap_before_a_newer_state_snapshot(tmp_path
         assert record.content == "saved answer" and record.timestamp == NOW
         assert record.address == ADDRESS and record.role == "assistant"
         assert record.metadata["turn"] == 2
+        assert record.metadata.get("reasoning") == reasoning
+        assert compile_history([record], task_id="t").messages[0].reasoning_content == reasoning
         assert record.metadata["tool_call_count"] == 3
         assert record.metadata["tool_calls"] == [{"id": "tc_saved", "name": "lookup", "input": {"q": "hi"}}]
         assert "request_id" not in record.metadata
@@ -187,7 +191,7 @@ async def test_fixed_snapshot_cut_does_not_verify_a_concurrent_later_reply(monke
 @pytest.mark.parametrize("lost_ack", [False, True])
 async def test_repair_write_failure_and_lost_commit_ack(tmp_path, monkeypatch, lost_ack):
     async with open_sqlite_event_store(tmp_path / "events.db") as store, open_sqlite_memory(tmp_path / "memory.db") as memory:
-        await finished(store)
+        await finished(store, reasoning="reasoning survives a failed write")
         runtime = make_runtime(event_store=store, agent_provider=InlineAgentTemplateProvider())
         runtime.providers.register_memory(memory)
         real_ingest = memory.ingest
@@ -208,6 +212,7 @@ async def test_repair_write_failure_and_lost_commit_ack(tmp_path, monkeypatch, l
         await runtime._restore_assistant_messages(SESSION)
         record, = await memory.read_records(["reply"], CTX)
         assert record.content == "saved answer"
+        assert record.metadata["reasoning"] == "reasoning survives a failed write"
 
 
 @pytest.mark.asyncio

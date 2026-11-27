@@ -150,7 +150,8 @@ class ActStep(Step):
                 if persisted_turn is None:
                     persisted_turn = await _ingest_assistant_turn(
                         state, ctx, turn.text, turn.tool_calls, turn.usage, turn_num,
-                        anchor=turn.anchor, minted=turn.minted, timestamp=turn.memory_timestamp)
+                        anchor=turn.anchor, minted=turn.minted, timestamp=turn.memory_timestamp,
+                        reasoning=turn.reasoning)
                 asst_tool_dicts = persisted_turn.tool_calls
                 state.extra["assistant_record_id"] = persisted_turn.record_id
                 appended_messages.append(LLMMessage(
@@ -523,7 +524,7 @@ async def _run_llm_turn(
     else:
         event, tool_dicts = _assistant_memory_event(
             state.scope, text, tool_calls, usage, turn_num,
-            anchor=anchor, minted=minted, timestamp=finished.timestamp)
+            anchor=anchor, minted=minted, timestamp=finished.timestamp, reasoning=reasoning)
         await persist(state, ctx, finished, event)
         persisted_turn = PersistedAssistantTurn(record_id=anchor, tool_calls=tool_dicts)
 
@@ -620,6 +621,7 @@ def _assistant_memory_event(
     usage: LLMUsage, turn_num: int,
     anchor: str = "", minted: list[MintedCall] | None = None,
     timestamp: datetime | None = None,
+    *, reasoning: str | None = None,
 ) -> tuple[MemoryEvent, list[dict]]:
     """Build the same assistant record for live writes and finished-event recovery.
 
@@ -660,6 +662,7 @@ def _assistant_memory_event(
                 "execution_call_ids": [tc.id for tc in tool_calls],
                 "tool_calls": non_dispatch_tool_dicts,
                 "usage": dataclasses.asdict(usage),
+                **({"reasoning": reasoning} if reasoning else {}),
             },
         ),
         asst_tool_dicts,
@@ -671,12 +674,14 @@ async def _ingest_assistant_turn(
     usage: LLMUsage, turn_num: int,
     anchor: str = "", minted: list[MintedCall] | None = None,
     timestamp: datetime | None = None,
+    *, reasoning: str | None = None,
 ) -> PersistedAssistantTurn:
     """Persist or stage a live turn; recovery ingests the built event directly."""
     from ctx_weft.core.loop.driver import ingest_or_stage
 
     event, tool_dicts = _assistant_memory_event(
-        state.scope, text, tool_calls, usage, turn_num, anchor, minted, timestamp)
+        state.scope, text, tool_calls, usage, turn_num, anchor, minted, timestamp,
+        reasoning=reasoning)
     # Empty streams may still belong to a provisional round. Preserve staging.
     await ingest_or_stage(
         ctx.memory, event, ctx.provider_ctx,

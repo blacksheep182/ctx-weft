@@ -272,6 +272,9 @@ def merge_consecutive_messages(messages: list[LLMMessage]) -> list[LLMMessage]:
                 role=prev.role,
                 content=_merge_message_content(prev.content, msg.content),
                 tool_calls=prev.tool_calls + msg.tool_calls,
+                reasoning_content="\n\n".join(
+                    part for part in (prev.reasoning_content, msg.reasoning_content) if part
+                ) or None,
                 provider_state=_merge_provider_state(prev.provider_state, msg.provider_state),
             )
         else:

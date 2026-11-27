@@ -44,6 +44,21 @@ def test_mid_conversation_tool_result_not_touched():
 from ctx_weft.core.loop.llm_gateway import drop_orphan_tool_results, merge_consecutive_messages
 
 
+def test_merging_assistants_preserves_reasoning_in_message_order():
+    first = LLMMessage("assistant", "first", reasoning_content="first reasoning")
+    second = LLMMessage("assistant", "second")
+    third = LLMMessage("assistant", "third", reasoning_content="third reasoning")
+    merged, = merge_consecutive_messages([first, second, third])
+    assert merged.content == "first\n\nsecond\n\nthird"
+    assert merged.reasoning_content == "first reasoning\n\nthird reasoning"
+    assert first.reasoning_content == "first reasoning"
+
+
+def test_merging_messages_without_reasoning_keeps_it_absent():
+    merged, = merge_consecutive_messages([_a("first"), _a("second")])
+    assert merged.reasoning_content is None
+
+
 def test_pipeline_leading_assistant_then_orphan_cleaned():
     # ensure_leading_user 丢前导 assistant → 暴露的 tool 成孤儿 → drop_orphan 清掉
     msgs = [_a("x", [{"id": "1", "name": "f", "input": {}}]), _t("r", "1"), _u("q")]

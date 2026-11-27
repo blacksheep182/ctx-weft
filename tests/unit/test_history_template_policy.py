@@ -30,6 +30,18 @@ def test_facts_retain_all_candidates_and_unwrapped_raw_answers():
     )
 
 
+@pytest.mark.parametrize("role", ["user", "assistant", "tool"])
+@pytest.mark.parametrize("reasoning", [None, "", "saved reasoning"])
+def test_history_restores_reasoning_only_for_assistant_messages(role, reasoning):
+    from dataclasses import replace
+
+    record = replace(body()[1], role=role,
+                     metadata={"reasoning": reasoning} if reasoning is not None else {})
+    rows, _ = history_facts([record])
+    assert rows[0]["message"].reasoning_content == (
+        reasoning or None if role == "assistant" else None)
+
+
 @pytest.mark.asyncio
 async def test_only_editing_the_template_changes_prompt_snapshot_and_token_estimate(monkeypatch):
     records = body() + closure(reply="")
