@@ -1,9 +1,22 @@
 """Public task query values, shared by individual and session queries."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from ctx_weft.protocols.content import ContentPart
+
+
+@dataclass(frozen=True)
+class TaskSettingsView:
+    """Public read-only snapshot of a task's settings."""
+
+    type: str = "NormalTaskSettings"
+    skill_name: str = ""
+    use_subagent: bool = False
+    subagent_template: str = ""
+    inherit_memory: bool = True
+    inherit_from_agent_id: str = ""
+    purpose: str = "act"
 
 
 @dataclass(frozen=True)
@@ -36,3 +49,4 @@ class TaskDetail:
     finalized: bool = False
     user_prompt: str | list[ContentPart] | None = None
     settings_type: str = ""
+    settings: TaskSettingsView = field(default_factory=TaskSettingsView)

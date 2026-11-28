@@ -135,7 +135,7 @@ from ctx_weft.protocols.memory import (
 )
 from ctx_weft.protocols.agent import AgentState
 from ctx_weft.protocols.runtime import InitializationReport, QueryResult, SessionDetail, SessionInitializationResult, SessionStateSummary, SessionForkResult, MemorySeedConflictError, ForkCheckpointUnavailableError
-from ctx_weft.protocols.task import TaskDetail
+from ctx_weft.protocols.task import TaskDetail, TaskSettingsView
 from ctx_weft.protocols.template import (
     AgentTemplate,
     CapabilityRef,
@@ -267,7 +267,7 @@ __all__ = [
 
 
 __all__ += ["AgentState", "InitializationReport", "QueryResult", "SessionDetail", "TaskDetail",
-            "SessionInitializationResult", "SessionStateSummary"]
+            "TaskSettingsView", "SessionInitializationResult", "SessionStateSummary"]
 
 from ctx_weft.protocols.runtime import (
     PromptDiagnostic, RuntimeClosedError, RuntimeShutdownError, ShutdownReport,
