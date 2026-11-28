@@ -36,3 +36,4 @@ class TaskDetail:
     finalized: bool = False
     user_prompt: str | list[ContentPart] | None = None
     settings_type: str = ""
+    skill_name: str = ""

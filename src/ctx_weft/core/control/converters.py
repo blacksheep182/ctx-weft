@@ -16,6 +16,14 @@ from ctx_weft.protocols.llm import deserialize_call_config
 from ctx_weft.protocols.task import TaskDetail
 
 
+def _task_skill_name(task) -> str:
+    if isinstance(task, TaskView):
+        value = (task.settings_raw or {}).get("skill_name", "")
+    else:
+        value = getattr(getattr(task, "settings", None), "skill_name", "")
+    return value if isinstance(value, str) else ""
+
+
 def task_detail(task) -> TaskDetail:
     return TaskDetail(
         task.id, task.session_id, task.assigned_agent_id or None,
@@ -26,6 +34,7 @@ def task_detail(task) -> TaskDetail:
         deepcopy(task.user_prompt),
         (task.settings_raw.get("_type", "NormalTaskSettings") if isinstance(task, TaskView)
          else type(task.settings).__name__),
+        _task_skill_name(task),
     )
 
 

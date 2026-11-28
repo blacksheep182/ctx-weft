@@ -204,3 +204,85 @@ async def test_missing_legacy_parent_does_not_fabricate_a_root_task_or_hide_the_
     assert state.root_task is None
     assert state.root_agent.state.current_task.task_id == "child"
     assert state.root_agent.state.current_task.outputs == "actual output"
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+async def test_task_detail_exposes_skill_name_across_hot_cold_and_rebuild(snapshot):
+    from ctx_weft.core.control.reducers import prune_view_for_snapshot
+
+    rt = runtime()
+    h = await container(rt)
+    skill_handle = await rt.dispatch_task(
+        h.session_id,
+        "run pdf skill",
+        agent_id=h.root_agent_id,
+        settings={"skill_name": "local_skill__pdf"},
+    )
+    hot_detail = (await rt.get_task(h.session_id, skill_handle.task_id)).data
+    assert hot_detail.skill_name == "local_skill__pdf"
+    loaded_rows = {row.data.task_id: row.data for row in await rt.list_loaded_tasks(h.session_id)}
+    assert loaded_rows[skill_handle.task_id].skill_name == "local_skill__pdf"
+    hot_state = (await rt.get_session(h.session_id)).data.state
+    assert hot_state.root_task is not None
+    assert hot_state.root_task.skill_name == "local_skill__pdf"
+
+    await append(
+        rt.event_store,
+        h.session_id,
+        (EventType.TASK_CREATED, "plain", h.root_agent_id, {"task": {"id": "plain"}}),
+        (
+            EventType.TASK_CREATED,
+            "legacy-meta",
+            h.root_agent_id,
+            {"task": {"id": "legacy-meta", "settings": {"_type": "MetadataFillerTaskSettings"}}},
+        ),
+        (
+            EventType.TASK_CREATED,
+            "bad-skill",
+            h.root_agent_id,
+            {"task": {"id": "bad-skill", "settings": {"skill_name": None}}},
+        ),
+        (
+            EventType.TASK_REVIEWING,
+            "plain",
+            h.root_agent_id,
+            {
+                "successor": {
+                    "task": {
+                        "id": "successor-skill",
+                        "title": "follow-up",
+                        "assigned_agent_id": h.root_agent_id,
+                        "settings": {
+                            "_type": "NormalTaskSettings",
+                            "skill_name": "cloud_skill__ops",
+                        },
+                    }
+                },
+                "replaced_task_ids": ["plain"],
+            },
+        ),
+    )
+
+    if snapshot:
+        view = prune_view_for_snapshot(await rebuild_view(rt.event_store, h.session_id))
+        await seed_snapshot(
+            rt.event_store,
+            h.session_id,
+            view,
+            cut=await rt.event_store.committed_head(h.session_id),
+        )
+
+    cold = runtime(rt.event_store)
+    cold_skill = await cold.get_task(h.session_id, skill_handle.task_id)
+    assert cold_skill.source == "events" and not cold_skill.loaded
+    assert cold_skill.data.skill_name == "local_skill__pdf"
+    assert (await cold.get_task(h.session_id, "plain")).data.skill_name == ""
+    assert (await cold.get_task(h.session_id, "legacy-meta")).data.skill_name == ""
+    assert (await cold.get_task(h.session_id, "bad-skill")).data.skill_name == ""
+    assert (await cold.get_task(h.session_id, "successor-skill")).data.skill_name == "cloud_skill__ops"
+
+    await cold.rebuild_session(h.session_id, strict=True)
+    rebuilt_skill = await cold.get_task(h.session_id, skill_handle.task_id)
+    assert rebuilt_skill.source == "memory" and rebuilt_skill.loaded
+    assert rebuilt_skill.data.skill_name == "local_skill__pdf"
+    assert (await cold.get_task(h.session_id, "successor-skill")).data.skill_name == "cloud_skill__ops"
