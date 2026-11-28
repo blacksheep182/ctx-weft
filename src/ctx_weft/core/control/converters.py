@@ -13,18 +13,49 @@ from ctx_weft.core.models.task import Task, deserialize_settings
 from ctx_weft.core.utils.clock import as_utc
 from ctx_weft.protocols.agent import AgentDetail, AgentState
 from ctx_weft.protocols.llm import deserialize_call_config
-from ctx_weft.protocols.task import TaskDetail
+from ctx_weft.protocols.task import TaskDetail, TaskSettingsView
 
 
-def _task_skill_name(task) -> str:
+def _str_or(value, default: str = "") -> str:
+    return value if isinstance(value, str) else default
+
+
+def _bool_or(value, default: bool) -> bool:
+    return value if isinstance(value, bool) else default
+
+
+def _task_settings_view(task) -> TaskSettingsView:
     if isinstance(task, TaskView):
-        value = (task.settings_raw or {}).get("skill_name", "")
-    else:
-        value = getattr(getattr(task, "settings", None), "skill_name", "")
-    return value if isinstance(value, str) else ""
+        raw = task.settings_raw if isinstance(task.settings_raw, dict) else {}
+        settings_type = _str_or(raw.get("_type"), "NormalTaskSettings") or "NormalTaskSettings"
+        if settings_type != "NormalTaskSettings":
+            return TaskSettingsView(type=settings_type)
+        return TaskSettingsView(
+            type=settings_type,
+            skill_name=_str_or(raw.get("skill_name")),
+            use_subagent=_bool_or(raw.get("use_subagent"), False),
+            subagent_template=_str_or(raw.get("subagent_template")),
+            inherit_memory=_bool_or(raw.get("inherit_memory"), True),
+            inherit_from_agent_id=_str_or(raw.get("inherit_from_agent_id")),
+            purpose=_str_or(raw.get("purpose"), "act") or "act",
+        )
+    settings = getattr(task, "settings", None)
+    settings_type = type(settings).__name__ if settings is not None else "NormalTaskSettings"
+    if settings_type != "NormalTaskSettings":
+        return TaskSettingsView(type=settings_type)
+    return TaskSettingsView(
+        type=settings_type,
+        skill_name=_str_or(getattr(settings, "skill_name", "")),
+        use_subagent=_bool_or(getattr(settings, "use_subagent", False), False),
+        subagent_template=_str_or(getattr(settings, "subagent_template", "")),
+        inherit_memory=_bool_or(getattr(settings, "inherit_memory", True), True),
+        inherit_from_agent_id=_str_or(getattr(settings, "inherit_from_agent_id", "")),
+        purpose=_str_or(getattr(settings, "purpose", "act"), "act") or "act",
+    )
 
 
 def task_detail(task) -> TaskDetail:
+    settings = _task_settings_view(task)
     return TaskDetail(
         task.id, task.session_id, task.assigned_agent_id or None,
         task.creator_agent_id or None, task.parent_task_id or None,
@@ -32,9 +63,8 @@ def task_detail(task) -> TaskDetail:
         task.error, task.error_code, task.created_at, task.finished_at,
         task.failure_retry_count, task.blocked_by_task_id, task.finalized,
         deepcopy(task.user_prompt),
-        (task.settings_raw.get("_type", "NormalTaskSettings") if isinstance(task, TaskView)
-         else type(task.settings).__name__),
-        _task_skill_name(task),
+        settings.type,
+        settings,
     )
 
 
