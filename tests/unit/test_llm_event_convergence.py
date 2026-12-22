@@ -21,7 +21,7 @@ from ctx_weft.core.loop import llm_gateway
 from ctx_weft.core.loop.driver import StepDriver
 from ctx_weft.core.loop.steps import act
 from ctx_weft.core.loop.steps.act import _run_llm_turn
-from ctx_weft.protocols import LLMOutageError, LLMUsage, MemoryAddress
+from ctx_weft.protocols import LLMChunk, LLMOutageError, LLMUsage, MemoryAddress
 from ctx_weft.protocols.events import EventOrigin, EventType
 from ctx_weft.providers.llm.tokenizer import HeuristicTokenizer
 from tests.assembler_testkit import compiled_test_inputs, scripted_inputs
@@ -77,8 +77,9 @@ class _FakeLLM:
     tokenizer = HeuristicTokenizer()
     context_limit = 100_000
 
-    def __init__(self):
+    def __init__(self, finish_reason=None):
         self.last_request = None
+        self.finish_reason = finish_reason
 
     async def complete(self, req, stream=True):
         self.last_request = req
@@ -88,6 +89,8 @@ class _FakeLLM:
             kind="usage", text="", tool_call=None,
             usage=LLMUsage(prompt_tokens=10, completion_tokens=5),
         )
+        if self.finish_reason is not None:
+            yield LLMChunk(kind="done", finish_reason=self.finish_reason)
 
 
 def _make_state():
@@ -143,10 +146,12 @@ def _make_ctx(event_bus):
 
 
 @pytest.mark.asyncio
-async def test_request_started_prompt_sent_response_finished_share_request_id():
+@pytest.mark.parametrize("finish_reason", [None, "length"])
+async def test_request_started_prompt_sent_response_finished_share_request_id(finish_reason):
     bus = _RecordingBus()
     state = _make_state()
     ctx = _make_ctx(bus)
+    ctx.llm = _FakeLLM(finish_reason)
     prompt = SimpleNamespace(system="SYS", tools=[])
 
     turn = await _run_llm_turn(state, ctx, scripted_inputs(prompt), [], 1)
@@ -160,6 +165,7 @@ async def test_request_started_prompt_sent_response_finished_share_request_id():
     assert rid  # 非空
     assert prompt_sent[0].payload["request_id"] == rid
     assert finished[0].payload["request_id"] == rid
+    assert finished[0].payload["finish_reason"] == (finish_reason or "stop")
     assert finished[0].payload["memory_id"] == turn.anchor
     assert turn.anchor
 
@@ -507,7 +513,8 @@ def test_background_observe_types_never_emitted_under_core_src():
 
 
 @pytest.mark.asyncio
-async def test_observe_path_events_share_origin_and_request_id():
+@pytest.mark.parametrize("finish_reason", [None, "content_filter"])
+async def test_observe_path_events_share_origin_and_request_id(finish_reason):
     """observe 前台：gateway 的 4 个流式事件 + run_observe_react 自己补发的收尾事件，
     5 个事件共用一个 request_id，且 origin 全部是 loop.observe（state.origin 由调用方
     设好，run_observe_react 不用管、也不该管——它只管跑 ReAct）。"""
@@ -517,6 +524,7 @@ async def test_observe_path_events_share_origin_and_request_id():
     state = _make_state()
     state.origin = EventOrigin.LOOP_OBSERVE
     ctx = _make_ctx(bus)
+    ctx.llm = _FakeLLM(finish_reason)
 
     await ObserveStep()._run_react(state, ctx, inputs=scripted_inputs(system="SYS", messages=[], tools=[], purpose="observe"), max_rounds=1, terminal_tool_name="report_observation")
 
@@ -533,10 +541,12 @@ async def test_observe_path_events_share_origin_and_request_id():
     assert rid
     assert all(e.payload["request_id"] == rid for e in five)
     assert all(e.origin == EventOrigin.LOOP_OBSERVE for e in five)
+    assert finished[0].payload["finish_reason"] == (finish_reason or "stop")
 
 
 @pytest.mark.asyncio
-async def test_background_observe_path_events_share_origin_and_request_id():
+@pytest.mark.parametrize("finish_reason", [None, "max_tokens"])
+async def test_background_observe_path_events_share_origin_and_request_id(finish_reason):
     """background_observe：调用前把 state.origin 显式改写为 loop.background_observe
     （同 background_observe.py:_run_recap 在调 run_observe_react 前做的事）
     ——同样 5 个事件的 origin 全部随之变成 loop.background_observe，且从不出现已废弃的
@@ -547,6 +557,7 @@ async def test_background_observe_path_events_share_origin_and_request_id():
     state = _make_state()
     state.origin = EventOrigin.LOOP_BACKGROUND_OBSERVE
     ctx = _make_ctx(bus)
+    ctx.llm = _FakeLLM(finish_reason)
 
     await ObserveStep()._run_react(state, ctx, inputs=scripted_inputs(system="SYS", messages=[], tools=[], purpose="observe"), max_rounds=1, terminal_tool_name="report_observation")
 
@@ -559,6 +570,8 @@ async def test_background_observe_path_events_share_origin_and_request_id():
     assert rid
     assert all(e.payload["request_id"] == rid for e in five)
     assert all(e.origin == EventOrigin.LOOP_BACKGROUND_OBSERVE for e in five)
+    finished = next(e for e in five if e.type == EventType.LLM_RESPONSE_FINISHED)
+    assert finished.payload["finish_reason"] == (finish_reason or "stop")
 
     _OBSOLETE = {
         EventType.BACKGROUND_OBSERVE_REQUEST_STARTED, EventType.BACKGROUND_OBSERVE_PROMPT_SENT,
@@ -642,14 +655,15 @@ def _make_recognize_intent_ctx(event_bus, *, llm=None, config=None):
 
 
 @pytest.mark.asyncio
-async def test_recognize_intent_events_share_origin_and_request_id():
+@pytest.mark.parametrize("finish_reason", [None, "end_turn"])
+async def test_recognize_intent_events_share_origin_and_request_id(finish_reason):
     """gateway 的 4 个流式事件 + recognize_intent 自己补发的收尾事件，5 个共用一个
     request_id，且 origin 全部是 loop.recognize_intent；镜像事件不再出现在事件流里。"""
     from ctx_weft.core.loop.steps.recognize_intent import RecognizeIntentStep
 
     bus = _RecordingBus()
     state = _make_recognize_intent_state()
-    ctx = _make_recognize_intent_ctx(bus)
+    ctx = _make_recognize_intent_ctx(bus, llm=_FakeLLM(finish_reason))
 
     outcome = await RecognizeIntentStep().execute(state, ctx)
     assert outcome.next_step is None
@@ -667,6 +681,7 @@ async def test_recognize_intent_events_share_origin_and_request_id():
     assert rid
     assert all(e.payload["request_id"] == rid for e in five)
     assert all(e.origin == EventOrigin.LOOP_RECOGNIZE_INTENT for e in five)
+    assert finished[0].payload["finish_reason"] == (finish_reason or "stop")
 
     assert [e for e in bus.events if e.type == "RecognizeIntentLLMPrompt"] == []
 

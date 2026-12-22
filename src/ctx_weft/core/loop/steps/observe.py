@@ -354,7 +354,7 @@ class ObserveStep(Step):
                     # 本次调用实际使用的模型/账号（host 云端上报按此计账，不受切换竞态影响）
                     "llm_model": model,
                     "llm_account": llm_account,
-                    "finish_reason": "tool_use" if tool_calls else "stop",
+                    "finish_reason": result.finish_reason or "stop",
                     "turn": round_num,
                 },
             ))

@@ -398,6 +398,8 @@ async def test_act_retries_current_model_turn_without_repeating_completed_tool()
         assert state.session.failure_counter == 0
         assert sum(e.type == EventType.LLM_RETRY_TRIGGERED for e in events) == 2
         assert not any(e.type in {EventType.TASK_FAILED, EventType.TASK_REQUEUED} for e in events)
+        finished = [e for e in events if e.type == EventType.LLM_RESPONSE_FINISHED]
+        assert [e.payload["finish_reason"] for e in finished] == ["tool_calls", "stop"]
     finally:
         await adapter._client.aclose()
 

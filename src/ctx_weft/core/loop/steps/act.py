@@ -516,7 +516,7 @@ async def _run_llm_turn(
             "usage": dataclasses.asdict(usage),
             # 本次调用实际使用的模型/账号（host 云端上报按此计账，不再受切换竞态影响）
             "llm_model": model, "llm_account": llm_account,
-            "finish_reason": "tool_use" if tool_calls else "stop", "turn": turn_num})
+            "finish_reason": result.finish_reason or "stop", "turn": turn_num})
     persist = getattr(ctx, "persist_assistant_turn", None)
     persisted_turn = None
     if persist is None:

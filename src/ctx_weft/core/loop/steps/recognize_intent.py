@@ -182,7 +182,7 @@ class RecognizeIntentStep(Step):
                 ),
                 "usage": dataclasses.asdict(usage),
                 "llm_model": model, "llm_account": llm_account,
-                "finish_reason": "tool_use" if tool_name else "stop"}))
+                "finish_reason": result.finish_reason or "stop"}))
 
         if tool_name and ctx.capability_gateway is not None:
             if token is not None:
